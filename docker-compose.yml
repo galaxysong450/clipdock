@@ -1,0 +1,21 @@
+services:
+  clipdock:
+    build: .
+    container_name: clipdock
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8765}:8765"
+    environment:
+      PORT: "8765"
+      CLIPDOCK_WORKERS: "${CLIPDOCK_WORKERS:-3}"
+      CLIPDOCK_FILE_TTL_MINUTES: "${CLIPDOCK_FILE_TTL_MINUTES:-30}"
+      CLIPDOCK_MAX_FILESIZE: "${CLIPDOCK_MAX_FILESIZE:-500M}"
+      CLIPDOCK_MAX_BATCH_URLS: "${CLIPDOCK_MAX_BATCH_URLS:-10}"
+      CLIPDOCK_RATE_LIMIT_PER_MIN: "${CLIPDOCK_RATE_LIMIT_PER_MIN:-20}"
+      CLIPDOCK_TRUST_PROXY: "${CLIPDOCK_TRUST_PROXY:-1}"
+      # Optional: mount a Netscape cookies.txt file for Bilibili 1080P+ / YouTube
+      # CLIPDOCK_COOKIES_FILE: "/app/cookies.txt"
+      # Optional: outbound proxy URL (e.g., http://user:pass@host:port)
+      # CLIPDOCK_PROXY: ""
+    # volumes:
+    #   - ./cookies.txt:/app/cookies.txt:ro

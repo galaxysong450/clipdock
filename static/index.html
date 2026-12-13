@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClipDock — 免费在线视频、音频与字幕下载工具</title>
+  <meta name="description" content="ClipDock 是一款极简高效的在线视频下载工具，支持 Bilibili、YouTube、X、TikTok 等主流平台，免登录一键提取高清 MP4、MP3 音频、封面图与 SRT 字幕。" />
+  <meta property="og:title" content="ClipDock — 免费在线视频、音频与字幕下载工具" />
+  <meta property="og:description" content="粘贴视频链接或 App 分享文案，快速提取高清视频、MP3 音频、封面图与字幕。" />
+  <meta property="og:type" content="website" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Sticky Header -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <a href="/" class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3v12" />
+              <path d="m7 10 5 5 5-5" />
+              <path d="M5 20h14" />
+            </svg>
+          </div>
+          <span class="brand-name">ClipDock</span>
+        </a>
+        <nav class="top-nav" aria-label="页面导航">
+          <a href="#queue-section" class="nav-link">下载队列</a>
+          <a href="#how-to" class="nav-link">使用指南</a>
+          <a href="#faq" class="nav-link">常见问题</a>
+        </nav>
+      </div>
+
+      <div class="topbar-actions">
+        <div id="env-status" class="status-pill" title="服务状态">
+          <span class="status-dot"></span>
+          <span class="status-text">连接中…</span>
+        </div>
+
+        <button id="btn-theme" class="icon-btn" title="切换浅色 / 深色模式">
+          <svg id="icon-sun" class="hidden" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+          <svg id="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hero Section with Subtle Grid Backdrop -->
+  <section class="hero-band">
+    <div class="app-shell hero-inner">
+      <div id="env-banner" class="banner hidden"></div>
+
+      <!-- Hero Heading -->
+      <div class="hero-heading">
+        <div class="hero-pill">
+          <span class="pill-badge">免登录</span>
+          <span>支持直接粘贴 App 分享文案，自动提取链接 · 临时文件定时清理</span>
+        </div>
+        <h1>全网视频、音频与字幕下载</h1>
+        <p class="hero-subtitle">粘贴 B站、YouTube、X、TikTok 等链接，一键保存高清视频、封面图、MP3 或 SRT 字幕</p>
+      </div>
+
+      <!-- Underline Mode Tabs -->
+      <div class="mode-tabs" role="tablist" aria-label="功能模式">
+        <button type="button" class="mode-tab active" data-tab="video" role="tab">下载视频</button>
+        <button type="button" class="mode-tab" data-tab="audio" role="tab">提取音频</button>
+        <button type="button" class="mode-tab" data-tab="subtitle" role="tab">下载字幕</button>
+        <button type="button" class="mode-tab" data-tab="batch" role="tab">批量下载</button>
+      </div>
+
+      <!-- Single URL Flush-Joined Bar -->
+      <div id="single-bar" class="search-bar">
+        <div class="search-input-wrap">
+          <svg class="input-leading-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+          </svg>
+          <input
+            id="single-url-input"
+            type="text"
+            class="single-url-input"
+            placeholder="粘贴 App 或网站中复制的视频链接（支持包含文字的分享文案）…"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button id="btn-clear-single" class="inline-icon-btn hidden" type="button" title="清空">✕</button>
+          <button id="btn-paste-single" class="inline-icon-btn" type="button" title="粘贴剪贴板">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
+              <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+            </svg>
+          </button>
+        </div>
+        <button id="btn-primary-action" class="btn btn-primary btn-hero" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v12" />
+            <path d="m7 10 5 5 5-5" />
+            <path d="M5 20h14" />
+          </svg>
+          <span id="primary-action-label">提取并下载</span>
+        </button>
+      </div>
+
+      <!-- Batch Multi-line Input Card -->
+      <div id="batch-box" class="batch-box hidden">
+        <textarea
+          id="batch-url-input"
+          class="batch-textarea"
+          rows="4"
+          placeholder="每行粘贴一个链接，或直接粘贴多段 App 分享文案（单次最多 10 条），系统自动提取全部链接…"
+          spellcheck="false"
+        ></textarea>
+        <div class="batch-footer">
+          <div class="batch-left">
+            <span id="batch-count-badge" class="micro-badge hidden"></span>
+            <div class="segmented segmented-sm" role="group" aria-label="批量模式格式">
+              <button type="button" class="seg-btn active" data-batch-mode="video">视频 MP4</button>
+              <button type="button" class="seg-btn" data-batch-mode="audio">仅音频 MP3</button>
+              <button type="button" class="seg-btn" data-batch-mode="subtitle">字幕 SRT</button>
+            </div>
+          </div>
+          <div class="batch-right">
+            <button id="btn-paste-batch" class="ghost-btn" type="button">粘贴剪贴板</button>
+            <button id="btn-clear-batch" class="ghost-btn" type="button">清空</button>
+            <button id="btn-batch-download" class="btn btn-primary btn-sm" type="button">批量加入队列</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sub-controls: Quality Pills + Inspect -->
+      <div class="sub-controls">
+        <div id="quality-row" class="quality-row">
+          <span class="sub-label">画质偏好</span>
+          <div class="segmented segmented-sm" role="group" aria-label="画质选择">
+            <button type="button" class="seg-btn active" data-quality="best">最佳</button>
+            <button type="button" class="seg-btn" data-quality="2160p">4K</button>
+            <button type="button" class="seg-btn" data-quality="1080p">1080p</button>
+            <button type="button" class="seg-btn" data-quality="720p">720p</button>
+            <button type="button" class="seg-btn" data-quality="480p">480p</button>
+          </div>
+        </div>
+
+        <button id="btn-inspect" class="ghost-action-btn" type="button">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8" />
+            <path d="m21 21-4.3-4.3" />
+          </svg>
+          <span>先解析预览（查看封面与可选清晰度）</span>
+        </button>
+      </div>
+
+      <!-- Inspect Preview Card -->
+      <div id="preview-card" class="preview-card hidden">
+        <img id="preview-thumb" class="preview-thumb" alt="视频封面" />
+        <div class="preview-body">
+          <div class="preview-top">
+            <span id="preview-platform" class="platform-pill"></span>
+            <span id="preview-duration" class="meta-muted"></span>
+            <span id="preview-uploader" class="meta-muted"></span>
+          </div>
+          <div id="preview-title" class="preview-title"></div>
+          <div class="preview-actions-row">
+            <div id="preview-qualities" class="preview-qualities"></div>
+            <a id="btn-save-cover" class="chip-btn" href="#" download>保存封面图</a>
+          </div>
+        </div>
+        <button id="btn-close-preview" class="icon-only-btn" title="关闭预览" type="button">✕</button>
+      </div>
+
+      <!-- Supported Platforms Ribbon -->
+      <div class="platforms-ribbon">
+        <span>支持平台：</span>
+        <span class="platform-tag">哔哩哔哩 Bilibili</span>
+        <span class="platform-tag">YouTube</span>
+        <span class="platform-tag">X / Twitter</span>
+        <span class="platform-tag">TikTok</span>
+        <span class="platform-tag">抖音</span>
+        <span class="platform-tag">小红书</span>
+        <span class="platform-tag">Instagram</span>
+        <span class="platform-tag">1000+ 站点</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Workspace: Queue + Personal Browser History -->
+  <main class="app-shell workspace-main">
+    <!-- Active Queue -->
+    <section id="queue-section" class="panel-section">
+      <div class="section-header">
+        <div class="section-title-group">
+          <h2>当前任务队列</h2>
+          <span id="queue-count" class="count-pill">0</span>
+        </div>
+        <button id="btn-clear-queue" class="ghost-btn" type="button">清理已完成</button>
+      </div>
+      <div id="queue-list" class="item-list">
+        <div class="empty-state">暂无进行中的任务，粘贴链接即可开始解析并生成下载文件</div>
+      </div>
+    </section>
+
+    <!-- Personal Browser History -->
+    <section class="panel-section">
+      <div class="section-header">
+        <div class="section-title-group">
+          <h2>最近下载记录</h2>
+          <span id="history-count" class="count-pill">0</span>
+          <span class="privacy-note">仅保存在你的浏览器本地</span>
+        </div>
+        <div class="history-tools">
+          <div class="segmented segmented-sm" role="group" aria-label="历史筛选">
+            <button type="button" class="seg-btn active" data-filter="all">全部</button>
+            <button type="button" class="seg-btn" data-filter="video">视频</button>
+            <button type="button" class="seg-btn" data-filter="audio">音频</button>
+            <button type="button" class="seg-btn" data-filter="subtitle">字幕</button>
+          </div>
+          <input id="history-search" type="search" class="search-input" placeholder="搜索标题或平台…" />
+          <button id="btn-clear-history" class="ghost-btn danger-text" type="button">清空</button>
+        </div>
+      </div>
+      <div id="history-list" class="item-list">
+        <div class="empty-state">解析完成的任务会自动记录在当前浏览器中，方便随时复制链接或重新下载</div>
+      </div>
+    </section>
+
+    <!-- 3-Step How-To Section -->
+    <section id="how-to" class="info-section">
+      <h2 class="info-title">三步完成视频下载</h2>
+      <div class="steps-grid">
+        <div class="step-card">
+          <span class="step-num">1</span>
+          <h3>复制视频链接</h3>
+          <p>在 B站、YouTube、X 或手机 App 中点击分享并复制链接，包含标题文字也没关系，系统会自动提取。</p>
+        </div>
+        <div class="step-card">
+          <span class="step-num">2</span>
+          <h3>选择模式与画质</h3>
+          <p>按需切换「下载视频 / 提取音频 / 下载字幕 / 批量下载」，也可先点解析预览查看封面与清晰度。</p>
+        </div>
+        <div class="step-card">
+          <span class="step-num">3</span>
+          <h3>保存文件到设备</h3>
+          <p>服务器高速解析并合并封装完成后，点击「保存文件」直接下载到你的电脑或手机。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ Accordion -->
+    <section id="faq" class="info-section">
+      <h2 class="info-title">常见问题</h2>
+      <div class="faq-list">
+        <details class="faq-item">
+          <summary>直接粘贴 B站 / 抖音 App 复制出来的带文字链接可以用吗？</summary>
+          <p>可以。ClipDock 会自动从整段分享文案中识别并提取 <code>b23.tv</code> 短链或完整网址，无需手动删掉前后文字。</p>
+        </details>
+        <details class="faq-item">
+          <summary>下载后的文件会留在服务器上多久？隐私安全吗？</summary>
+          <p>每个浏览器会话相互隔离，你只能看到自己的任务。解析完成的临时文件默认仅保留 30 分钟，到期后会自动从服务器彻底清理；历史记录也只保存在你自己的浏览器本地。</p>
+        </details>
+        <details class="faq-item">
+          <summary>为什么部分视频没有 1080P / 4K 或无法解析？</summary>
+          <p>部分平台的会员专享、地区限制或高码率流需要平台登录态。对于公开可访问的视频，ClipDock 会自动选择当前可用的最高画质并封装为通用 MP4。</p>
+        </details>
+        <details class="faq-item">
+          <summary>支持提取音频（MP3）和字幕（SRT）吗？</summary>
+          <p>支持。切换顶部「提取音频」标签即可直接提取 MP3 音轨；切换「下载字幕」可提取视频内嵌或自动生成的中英文字幕（SRT）。</p>
+        </details>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="app-shell footer-inner">
+      <p class="footer-brand">ClipDock · 极简在线媒体下载工具</p>
+      <p class="footer-disclaimer">
+        免责声明：本工具仅提供技术解析服务，不存储任何受版权保护的媒体内容。下载文件仅供个人学习、离线备份与合理使用，请遵守原平台服务条款与相关版权法律法规。
+      </p>
+    </div>
+  </footer>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

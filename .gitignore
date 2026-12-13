@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+data/
+downloads/
+tmp_downloads/
+.DS_Store
+.env
+cookies.txt
