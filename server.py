@@ -891,7 +891,11 @@ class ClipDockHandler(BaseHTTPRequestHandler):
                 MANAGER.unsubscribe(cid, sub)
             return
 
-        if path == "/" or path.startswith("/static/") or path in ("/styles.css", "/app.js", "/index.html"):
+        if path == "/favicon.ico":
+            self._serve_static("favicon.svg")
+            return
+
+        if path == "/" or path.startswith("/static/") or path in ("/styles.css", "/app.js", "/index.html", "/favicon.svg"):
             rel = path.replace("/static/", "", 1)
             self._serve_static(rel)
             return
