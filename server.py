@@ -51,6 +51,219 @@ COOKIES_FILE = os.environ.get("CLIPDOCK_COOKIES_FILE", "").strip()
 PROXY_URL = os.environ.get("CLIPDOCK_PROXY", "").strip()
 TRUST_PROXY = os.environ.get("CLIPDOCK_TRUST_PROXY", "1") == "1"
 
+MOBILE_UA = (
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) "
+    "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+)
+DESKTOP_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+_DOUYIN_TTWID_CACHE: Dict[str, Any] = {"value": "", "expires": 0.0}
+_DOUYIN_TTWID_LOCK = threading.Lock()
+
+
+def get_douyin_ttwid() -> str:
+    """Fetch and cache an anonymous (non-logged-in) ttwid cookie from Douyin."""
+    now = time.time()
+    with _DOUYIN_TTWID_LOCK:
+        if _DOUYIN_TTWID_CACHE["value"] and now < _DOUYIN_TTWID_CACHE["expires"]:
+            return _DOUYIN_TTWID_CACHE["value"]
+
+    import http.cookiejar
+
+    cj = http.cookiejar.CookieJar()
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
+    payload = json.dumps(
+        {
+            "region": "cn",
+            "aid": 6383,
+            "needFid": False,
+            "service": "www.douyin.com",
+            "migrate_info": {"ticket": "", "source": "node"},
+            "cbUrlProtocol": "https",
+            "union": True,
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        "https://ttwid.bytedance.com/ttwid/union/register/",
+        data=payload,
+        headers={"Content-Type": "application/json", "User-Agent": DESKTOP_UA},
+    )
+    opener.open(req, timeout=12)
+    ttwid = next((c.value for c in cj if c.name == "ttwid"), "")
+    if ttwid:
+        with _DOUYIN_TTWID_LOCK:
+            _DOUYIN_TTWID_CACHE["value"] = ttwid
+            _DOUYIN_TTWID_CACHE["expires"] = now + 1200  # 20 minutes
+    return ttwid
+
+
+def is_douyin_url(url: str) -> bool:
+    lower = url.lower()
+    return "douyin.com" in lower or "iesdouyin.com" in lower
+
+
+def is_twitter_url(url: str) -> bool:
+    lower = url.lower()
+    return "twitter.com/" in lower or "x.com/" in lower
+
+
+def extract_douyin_aweme_id(url: str) -> Optional[str]:
+    """Resolve short v.douyin.com links and extract the 18-19 digit aweme_id."""
+    patterns = [
+        r"/(?:video|note|slides)/(\d{15,22})",
+        r"[?&]modal_id=(\d{15,22})",
+        r"/share/(?:video|note)/(\d{15,22})",
+    ]
+    for p in patterns:
+        m = re.search(p, url)
+        if m:
+            return m.group(1)
+
+    # Follow short link redirect (e.g., https://v.douyin.com/xxxx/)
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": MOBILE_UA})
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            final_url = resp.geturl()
+        for p in patterns:
+            m = re.search(p, final_url)
+            if m:
+                return m.group(1)
+    except Exception:
+        pass
+    return None
+
+
+def resolve_douyin_video(url: str) -> Optional[Dict[str, Any]]:
+    """Parse Douyin video metadata & watermark-free MP4 URL without login."""
+    aweme_id = extract_douyin_aweme_id(url)
+    if not aweme_id:
+        return None
+
+    ttwid = get_douyin_ttwid()
+    if not ttwid:
+        return None
+
+    share_url = f"https://www.iesdouyin.com/share/video/{aweme_id}/"
+    req = urllib.request.Request(
+        share_url,
+        headers={
+            "User-Agent": MOBILE_UA,
+            "Accept-Language": "zh-CN,zh;q=0.9",
+            "Cookie": f"ttwid={ttwid}",
+        },
+    )
+    html = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "replace")
+    m = re.search(r"window\._ROUTER_DATA\s*=\s*(\{.*?\})</script>", html)
+    if not m:
+        return None
+
+    data = json.loads(m.group(1))
+    item = None
+    for _, v in (data.get("loaderData") or {}).items():
+        if isinstance(v, dict) and "videoInfoRes" in v:
+            items = (v["videoInfoRes"] or {}).get("item_list") or []
+            if items:
+                item = items[0]
+                break
+
+    if not item:
+        return None
+
+    video = item.get("video") or {}
+    play_urls = (video.get("play_addr") or {}).get("url_list") or []
+    direct_url = play_urls[0].replace("playwm", "play") if play_urls else ""
+    if not direct_url:
+        return None
+
+    cover_urls = (video.get("cover") or {}).get("url_list") or (video.get("origin_cover") or {}).get("url_list") or []
+    duration_ms = video.get("duration") or item.get("duration") or 0
+    duration_str = ""
+    if isinstance(duration_ms, (int, float)) and duration_ms > 0:
+        total_sec = int(duration_ms / 1000) if duration_ms > 1000 else int(duration_ms)
+        mins, secs = divmod(total_sec, 60)
+        duration_str = f"{mins}:{secs:02d}"
+
+    title = (item.get("desc") or "").strip() or f"douyin_{aweme_id}"
+    uploader = ((item.get("author") or {}).get("nickname") or "").strip()
+
+    return {
+        "url": url,
+        "aweme_id": aweme_id,
+        "title": title,
+        "uploader": uploader,
+        "platform": "抖音",
+        "duration": duration_str,
+        "thumbnail": cover_urls[0] if cover_urls else "",
+        "direct_video_url": direct_url,
+        "available_qualities": ["1080p", "720p"],
+        "max_height": 1080,
+    }
+
+
+def resolve_twitter_fallback(url: str) -> Optional[Dict[str, Any]]:
+    """Fallback X/Twitter parser via api.fxtwitter.com (also checks quoted tweets)."""
+    m = re.search(r"/status/(\d+)", url)
+    if not m:
+        return None
+    tweet_id = m.group(1)
+    api_url = f"https://api.fxtwitter.com/status/{tweet_id}"
+    req = urllib.request.Request(api_url, headers={"User-Agent": "ClipDock/1.0"})
+    try:
+        data = json.loads(urllib.request.urlopen(req, timeout=12).read().decode("utf-8", "replace"))
+    except Exception:
+        return None
+
+    tweet = data.get("tweet") or {}
+    videos = ((tweet.get("media") or {}).get("videos") or [])
+    if not videos and isinstance(tweet.get("quote"), dict):
+        videos = ((tweet["quote"].get("media") or {}).get("videos") or [])
+    if not videos:
+        return None
+
+    best = videos[0]
+    direct_url = best.get("url") or ""
+    if not direct_url:
+        return None
+
+    dur = best.get("duration") or 0
+    duration_str = ""
+    if isinstance(dur, (int, float)) and dur > 0:
+        mins, secs = divmod(int(dur), 60)
+        duration_str = f"{mins}:{secs:02d}"
+
+    author = (tweet.get("author") or {}).get("name") or (tweet.get("author") or {}).get("screen_name") or ""
+    text = (tweet.get("text") or "").strip().splitlines()[0] if tweet.get("text") else f"tweet_{tweet_id}"
+
+    return {
+        "url": url,
+        "title": text[:100],
+        "uploader": author,
+        "platform": "X",
+        "duration": duration_str,
+        "thumbnail": best.get("thumbnail_url") or "",
+        "direct_video_url": direct_url,
+        "available_qualities": ["1080p", "720p"],
+        "max_height": 1080,
+    }
+
+
+def humanize_error(raw: str) -> str:
+    low = (raw or "").lower()
+    if "fresh cookies" in low:
+        return "该平台当前需要 Cookie 验证，请稍后重试或换其他公开链接"
+    if "no video could be found in this tweet" in low:
+        return "该 X/Twitter 推文未检测到公开视频（可能仅含图片/文字、为敏感需登录内容，或推文已删除）"
+    if "sign in to confirm" in low or "not a bot" in low:
+        return "YouTube 临时触发了人机校验，请稍后重试"
+    if "private video" in low or "members-only" in low or "login required" in low:
+        return "该视频为私密或会员专享内容，无法公开解析"
+    if "video unavailable" in low or "not found" in low:
+        return "视频不存在、已被删除或存在地区限制"
+    return raw
+
 
 def find_binary(name: str) -> Optional[str]:
     """Locate a CLI binary in local .venv, PATH, or common Homebrew locations."""
@@ -441,6 +654,9 @@ class DownloadManager:
             "--newline",
             "--no-playlist",
             "--no-color",
+            "--geo-bypass",
+            "--user-agent",
+            DESKTOP_UA,
             "--restrict-filenames",
             "--max-filesize",
             MAX_FILESIZE,
@@ -453,6 +669,15 @@ class DownloadManager:
             "-o",
             out_template,
         ]
+
+        # Platform-specific anti-bot / header tuning
+        lower_url = task["url"].lower()
+        if "youtube.com" in lower_url or "youtu.be" in lower_url:
+            cmd.extend(["--extractor-args", "youtube:player_client=ios,android,web"])
+        elif "bilibili.com" in lower_url or "b23.tv" in lower_url:
+            cmd.extend(["--add-header", "Referer:https://www.bilibili.com/"])
+        elif "xiaohongshu.com" in lower_url or "xhslink.com" in lower_url:
+            cmd.extend(["--add-header", "Referer:https://www.xiaohongshu.com/"])
 
         if ffmpeg_bin:
             cmd.extend(["--ffmpeg-location", str(Path(ffmpeg_bin).parent)])
@@ -510,6 +735,103 @@ class DownloadManager:
             finally:
                 self.job_queue.task_done()
 
+    def _download_direct_media(self, task_id: str, task: Dict[str, Any], meta: Dict[str, Any], ffmpeg_bin: Optional[str]) -> bool:
+        """Download a resolved direct MP4 stream (used for Douyin & X fallback) with live progress."""
+        direct_url = meta.get("direct_video_url") or ""
+        if not direct_url:
+            return False
+
+        self._update_task(
+            task_id,
+            status="downloading",
+            title=meta.get("title") or task["title"],
+            duration=meta.get("duration") or "",
+            thumbnail=meta.get("thumbnail") or "",
+            progress=5.0,
+        )
+
+        task_dir = TMP_DOWNLOAD_DIR / task_id
+        task_dir.mkdir(parents=True, exist_ok=True)
+        safe_title = re.sub(r'[\\/:*?"<>|\r\n]+', "_", (meta.get("title") or "video")).strip()[:80] or "video"
+        mp4_path = task_dir / f"{safe_title}.mp4"
+
+        req = urllib.request.Request(
+            direct_url,
+            headers={
+                "User-Agent": MOBILE_UA if meta.get("platform") == "抖音" else DESKTOP_UA,
+                "Referer": "https://www.douyin.com/" if meta.get("platform") == "抖音" else "https://x.com/",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                total = int(resp.headers.get("Content-Length", "0") or "0")
+                downloaded = 0
+                start_ts = time.time()
+                last_emit = 0.0
+                with open(mp4_path, "wb") as f:
+                    while True:
+                        with self.lock:
+                            if task_id in self.cancelled:
+                                self._remove_task_file(task_id)
+                                self._update_task(task_id, status="cancelled", error="已取消", speed="", eta="")
+                                return True
+                        chunk = resp.read(64 * 1024)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        downloaded += len(chunk)
+                        now = time.time()
+                        if now - last_emit >= 0.35:
+                            last_emit = now
+                            elapsed = max(now - start_ts, 0.1)
+                            speed_bps = downloaded / elapsed
+                            pct = min(98.0, (downloaded / total) * 100.0) if total > 0 else 50.0
+                            self._update_task(
+                                task_id,
+                                status="downloading",
+                                progress=pct,
+                                speed=f"{format_bytes(speed_bps)}/s",
+                                filesize=format_bytes(total or downloaded),
+                            )
+        except Exception:
+            self._remove_task_file(task_id)
+            return False
+
+        final_path = mp4_path
+        if task["mode"] == "audio" and ffmpeg_bin:
+            self._update_task(task_id, status="merging", progress=99.0, speed="", eta="")
+            mp3_path = task_dir / f"{safe_title}.mp3"
+            proc = subprocess.run(
+                [ffmpeg_bin, "-y", "-i", str(mp4_path), "-vn", "-ab", "192k", str(mp3_path)],
+                capture_output=True,
+                timeout=120,
+            )
+            if proc.returncode == 0 and mp3_path.is_file():
+                try:
+                    mp4_path.unlink()
+                except Exception:
+                    pass
+                final_path = mp3_path
+
+        if not final_path.is_file() or final_path.stat().st_size == 0:
+            self._remove_task_file(task_id)
+            return False
+
+        exp_ts = time.time() + FILE_TTL_MINUTES * 60
+        self._update_task(
+            task_id,
+            status="done",
+            progress=100.0,
+            speed="",
+            eta="",
+            filepath=str(final_path),
+            filename=final_path.name,
+            filesize=format_bytes(final_path.stat().st_size),
+            expires_ts=exp_ts,
+            expires_at=f"{FILE_TTL_MINUTES} 分钟内有效",
+        )
+        return True
+
     def _run_task(self, task_id: str) -> None:
         with self.lock:
             if task_id in self.cancelled:
@@ -518,13 +840,22 @@ class DownloadManager:
         if not task:
             return
 
+        ffmpeg_bin = find_binary("ffmpeg")
+        self._update_task(task_id, status="preparing", progress=0.0, error="")
+
+        # Native cookie-free Douyin path (bypasses yt-dlp's "Fresh cookies needed" error)
+        if is_douyin_url(task["url"]) and task["mode"] != "subtitle":
+            try:
+                dy_meta = resolve_douyin_video(task["url"])
+                if dy_meta and self._download_direct_media(task_id, task, dy_meta, ffmpeg_bin):
+                    return
+            except Exception:
+                pass
+
         ytdlp_bin = find_binary("yt-dlp")
         if not ytdlp_bin:
             self._update_task(task_id, status="error", error="服务器暂未安装 yt-dlp 下载引擎")
             return
-
-        ffmpeg_bin = find_binary("ffmpeg")
-        self._update_task(task_id, status="preparing", progress=0.0, error="")
 
         cmd = self._build_ytdlp_command(task, ytdlp_bin, ffmpeg_bin)
         last_error_lines: List[str] = []
@@ -644,10 +975,20 @@ class DownloadManager:
             )
         else:
             self._remove_task_file(task_id)
+            # X / Twitter fallback via FxTwitter when yt-dlp fails
+            if is_twitter_url(task["url"]) and task["mode"] != "subtitle":
+                try:
+                    tw_meta = resolve_twitter_fallback(task["url"])
+                    if tw_meta and self._download_direct_media(task_id, task, tw_meta, ffmpeg_bin):
+                        return
+                except Exception:
+                    pass
+
             if retcode == 0 and task["mode"] == "subtitle":
                 err_msg = "该视频未提供可提取的字幕轨道"
             else:
-                err_msg = last_error_lines[-1] if last_error_lines else f"解析或下载失败（退出码 {retcode}）"
+                raw_err = last_error_lines[-1] if last_error_lines else f"解析或下载失败（退出码 {retcode}）"
+                err_msg = humanize_error(raw_err)
             self._update_task(task_id, status="error", error=err_msg, speed="", eta="")
 
 
@@ -656,11 +997,35 @@ LIMITER = RateLimiter(max_per_minute=RATE_LIMIT_PER_MIN)
 
 
 def inspect_url(url: str) -> Dict[str, Any]:
+    if is_douyin_url(url):
+        try:
+            dy_meta = resolve_douyin_video(url)
+            if dy_meta:
+                return {k: v for k, v in dy_meta.items() if k != "direct_video_url"}
+        except Exception:
+            pass
+
     ytdlp_bin = find_binary("yt-dlp")
     if not ytdlp_bin:
         raise RuntimeError("服务器暂未安装 yt-dlp 引擎")
 
-    cmd = [ytdlp_bin, "--dump-single-json", "--no-playlist", "--no-warnings"]
+    cmd = [
+        ytdlp_bin,
+        "--dump-single-json",
+        "--no-playlist",
+        "--no-warnings",
+        "--geo-bypass",
+        "--user-agent",
+        DESKTOP_UA,
+    ]
+    lower_url = url.lower()
+    if "youtube.com" in lower_url or "youtu.be" in lower_url:
+        cmd.extend(["--extractor-args", "youtube:player_client=ios,android,web"])
+    elif "bilibili.com" in lower_url or "b23.tv" in lower_url:
+        cmd.extend(["--add-header", "Referer:https://www.bilibili.com/"])
+    elif "xiaohongshu.com" in lower_url or "xhslink.com" in lower_url:
+        cmd.extend(["--add-header", "Referer:https://www.xiaohongshu.com/"])
+
     if COOKIES_FILE and os.path.isfile(COOKIES_FILE):
         cmd.extend(["--cookies", COOKIES_FILE])
     if PROXY_URL:
@@ -676,9 +1041,16 @@ def inspect_url(url: str) -> Dict[str, Any]:
         timeout=35,
     )
     if proc.returncode != 0:
+        if is_twitter_url(url):
+            try:
+                tw_meta = resolve_twitter_fallback(url)
+                if tw_meta:
+                    return {k: v for k, v in tw_meta.items() if k != "direct_video_url"}
+            except Exception:
+                pass
         err = (proc.stderr or proc.stdout or "解析失败").strip().splitlines()
         msg = err[-1] if err else "解析失败"
-        raise RuntimeError(msg.replace("ERROR:", "").strip())
+        raise RuntimeError(humanize_error(msg.replace("ERROR:", "").strip()))
 
     info = json.loads(proc.stdout)
     heights = sorted(
